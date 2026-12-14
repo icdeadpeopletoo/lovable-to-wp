@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SiteModel, ColorToken } from "../model.js";
+import { collectionKey } from "../analyze/live.js";
+import { titleFrom } from "../analyze/routes.js";
 
 const write = (path: string, content: string) => {
   mkdirSync(join(path, ".."), { recursive: true });
@@ -133,6 +135,7 @@ add_action( 'wp_enqueue_scripts', function () {
 } );
 
 require_once __DIR__ . '/inc/runtime.php';
+require_once __DIR__ . '/inc/collections.php';
 
 add_action( 'after_setup_theme', function () {
 \tadd_editor_style( array( 'assets/tokens.css', 'assets/app.css', 'assets/blocks.css' ) );
@@ -277,6 +280,82 @@ foreach ( $manifest['pages'] as $page ) {
 \t}
 \tWP_CLI::log( "Imported {$page['title']} (#{$id})" );
 }
+
+foreach ( isset( $manifest['collections'] ) ? $manifest['collections'] : array() as $collection ) {
+\tif ( ! post_type_exists( $collection['key'] ) ) {
+\t\tWP_CLI::warning( "Post type {$collection['key']} is not registered; activate the theme first." );
+\t\tcontinue;
+\t}
+\t$count = 0;
+\tforeach ( $collection['items'] as $item ) {
+\t\t$existing = get_posts( array( 'post_type' => $collection['key'], 'name' => $item['slug'], 'post_status' => 'any', 'numberposts' => 1 ) );
+\t\t$args     = array(
+\t\t\t'post_type'    => $collection['key'],
+\t\t\t'post_status'  => 'publish',
+\t\t\t'post_title'   => $item['title'],
+\t\t\t'post_name'    => $item['slug'],
+\t\t\t'post_content' => l2wp_import_images( file_get_contents( __DIR__ . '/' . $item['file'] ), $source ),
+\t\t);
+\t\tif ( $existing ) {
+\t\t\t$args['ID'] = $existing[0]->ID;
+\t\t}
+\t\t$id = wp_insert_post( wp_slash( $args ), true );
+\t\tif ( is_wp_error( $id ) ) {
+\t\t\tWP_CLI::warning( $item['title'] . ': ' . $id->get_error_message() );
+\t\t\tcontinue;
+\t\t}
+\t\t$seo = isset( $item['seo'] ) ? $item['seo'] : array();
+\t\tforeach ( array( 'title' => array( '_l2wp_title', '_yoast_wpseo_title', 'rank_math_title' ), 'description' => array( '_l2wp_description', '_yoast_wpseo_metadesc', 'rank_math_description' ) ) as $field => $keys ) {
+\t\t\tif ( ! empty( $seo[ $field ] ) ) {
+\t\t\t\tforeach ( $keys as $key ) {
+\t\t\t\t\tupdate_post_meta( $id, $key, $seo[ $field ] );
+\t\t\t\t}
+\t\t\t}
+\t\t}
+\t\tif ( ! empty( $seo['og'] ) ) {
+\t\t\tupdate_post_meta( $id, '_l2wp_og', $seo['og'] );
+\t\t}
+\t\tif ( ! empty( $seo['jsonLd'] ) ) {
+\t\t\tupdate_post_meta( $id, '_l2wp_jsonld', wp_slash( $seo['jsonLd'] ) );
+\t\t}
+\t\t++$count;
+\t}
+\tWP_CLI::log( "Imported {$count} {$collection['label']} into {$collection['key']}" );
+}
+flush_rewrite_rules( false );
+`;
+}
+
+function collectionsPhp(collections: { key: string; prefix: string; label: string }[]) {
+  const regs = collections
+    .map(
+      (c) => `\tregister_post_type(
+\t\t${phpStr(c.key)},
+\t\tarray(
+\t\t\t'label'        => ${phpStr(c.label)},
+\t\t\t'public'       => true,
+\t\t\t'show_in_rest' => true,
+\t\t\t'has_archive'  => false,
+\t\t\t'menu_icon'    => 'dashicons-media-document',
+\t\t\t'rewrite'      => array( 'slug' => ${phpStr(c.prefix)}, 'with_front' => false ),
+\t\t\t'supports'     => array( 'title', 'editor', 'excerpt', 'thumbnail', 'custom-fields', 'revisions' ),
+\t\t)
+\t);`,
+    )
+    .join("\n");
+  return `<?php
+/**
+ * Post types for repeated Lovable pages (guides, locations, profiles).
+ * The hub page at /<prefix> stays a normal page, so archives are off.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+\texit;
+}
+
+add_action( 'init', function () {
+${regs || "\t// No collections found."}
+} );
 `;
 }
 
@@ -330,7 +409,7 @@ Text Domain: ${model.slug}
   write(join(t, "templates/404.html"), notFoundTemplate);
 
   const pages = model.routes
-    .filter((r) => !r.dynamic && !r.notFound && !r.appOnly)
+    .filter((r) => !r.dynamic && !r.notFound && !r.appOnly && !r.collection)
     .sort((a, b) => a.wpSlug.split("/").length - b.wpSlug.split("/").length || a.wpSlug.localeCompare(b.wpSlug))
     .map((r) => ({
       slug: r.wpSlug,
@@ -343,8 +422,19 @@ Text Domain: ${model.slug}
   for (const p of pages) {
     write(join(t, "content/pages", p.file), content?.bodies.get(p.path) ?? placeholderPage(p.title, p.component));
   }
+  // Collections (/guides/x) become custom post types with their own single template.
+  const collections = [...new Set(model.routes.filter((r) => r.collection && !r.appOnly).map((r) => r.collection!))].map((prefix) => {
+    const hub = model.routes.find((r) => r.path === `/${prefix}`);
+    const items = model.routes
+      .filter((r) => r.collection === prefix)
+      .map((r) => ({ slug: r.wpSlug, title: r.title, path: r.path, file: `${prefix}/${r.wpSlug}.html`, seo: content?.seo.get(r.path) }));
+    for (const item of items) write(join(t, "content", item.file), content?.bodies.get(item.path) ?? placeholderPage(item.title, prefix));
+    return { key: collectionKey(prefix), prefix, label: hub?.title ?? titleFrom(`/${prefix}`, prefix), items };
+  });
+  for (const c of collections) write(join(t, `templates/single-${c.key}.html`), pageTemplate);
+  write(join(t, "inc/collections.php"), collectionsPhp(collections));
   const thankYou = model.routes.find((r) => /^\/(thank-you|thankyou|thanks)$/.test(r.path));
-  write(join(t, "content/pages.json"), JSON.stringify({ sourceUrl: content?.sourceUrl, thankYou: thankYou?.path, pages }, null, 2) + "\n");
+  write(join(t, "content/pages.json"), JSON.stringify({ sourceUrl: content?.sourceUrl, thankYou: thankYou?.path, pages, collections }, null, 2) + "\n");
   write(join(t, "content/import.php"), importPhp());
   return t;
 }

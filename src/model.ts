@@ -31,6 +31,8 @@ export interface Route {
   notFound: boolean;
   /** Logged-in app areas (admin, dashboard, account) are not converted to public pages. */
   appOnly: boolean;
+  /** Set when the route is one item of a repeated collection (/guides/x): imported as a custom post type. */
+  collection?: string;
 }
 
 export interface ColorToken {

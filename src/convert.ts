@@ -57,6 +57,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   const pages: PageResult[] = [];
   if (opts.url) {
     const paths = model.routes.filter((r) => !r.dynamic && !r.notFound && !r.appOnly).map((r) => r.path);
+    console.error(`Rendering ${paths.length} pages...`);
     const rendered = await renderRoutes(opts.url, paths, { concurrency: opts.concurrency });
     content = { bodies: new Map(), seo: new Map(), appCss: css || undefined, sourceUrl: opts.url };
     const generatedCss = new Map<string, string>();

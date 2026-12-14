@@ -86,3 +86,16 @@ test("resolves nested routes and skips app areas", async () => {
   const pages = JSON.parse(readFileSync(join(t, "content/pages.json"), "utf8")).pages;
   assert.deepEqual(pages.map((p: { slug: string }) => p.slug), ["", "tools", "featured/bonitas", "tools/late-joiner"]);
 });
+
+test("groups repeated sitemap paths into post-type collections", async () => {
+  const { groupCollections, collectionKey } = await import("../src/analyze/live.ts");
+  const r = (path: string) => ({ path, component: "", wpSlug: path.slice(1), title: "", dynamic: false, notFound: false, appOnly: false }) as any;
+  const routes = ["/", "/guides", "/guides/a", "/guides/b", "/guides/c", "/authors/x", "/authors/y", "/medical-aid/d", "/medical-aid/e", "/medical-aid/f"].map(r);
+  assert.deepEqual(groupCollections(routes), ["guides", "medical-aid"]);
+  assert.deepEqual(routes.filter((x) => x.collection).map((x) => [x.collection, x.wpSlug]), [
+    ["guides", "a"], ["guides", "b"], ["guides", "c"], ["medical-aid", "d"], ["medical-aid", "e"], ["medical-aid", "f"],
+  ]);
+  assert.equal(routes.find((x) => x.path === "/authors/x").collection, undefined);
+  assert.equal(collectionKey("medical-aid"), "medical_aid");
+  assert.equal(collectionKey("page"), "l2wp_page");
+});

@@ -35,6 +35,35 @@ export async function sitemapPaths(base: string): Promise<string[]> {
   return [...paths];
 }
 
+/** Post type keys WordPress reserves or that clash with core query vars. */
+const RESERVED = new Set(["post", "page", "attachment", "revision", "nav_menu_item", "action", "author", "order", "theme", "type", "name", "year", "s", "p", "m", "w", "cat", "tag", "feed"]);
+
+export function collectionKey(prefix: string): string {
+  const key = prefix.toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 20);
+  return RESERVED.has(key) ? `l2wp_${key}`.slice(0, 20) : key;
+}
+
+/**
+ * Paths that share a first segment with three or more children (/guides/a, /guides/b, ...)
+ * are a collection: Lovable rendered them from one dynamic route and data. They become a post type.
+ */
+export function groupCollections(routes: Route[], min = 3): string[] {
+  const counts = new Map<string, number>();
+  for (const r of routes) {
+    const parts = r.path.split("/").filter(Boolean);
+    if (parts.length === 2 && !r.appOnly) counts.set(parts[0], (counts.get(parts[0]) ?? 0) + 1);
+  }
+  const prefixes = [...counts].filter(([, n]) => n >= min).map(([p]) => p);
+  for (const r of routes) {
+    const parts = r.path.split("/").filter(Boolean);
+    if (parts.length === 2 && prefixes.includes(parts[0]) && !r.appOnly) {
+      r.collection = parts[0];
+      r.wpSlug = parts[1];
+    }
+  }
+  return prefixes;
+}
+
 /** Absolute-ise url(...) references so the stylesheet works from the theme folder. */
 export function absolutiseCssUrls(css: string, cssUrl: string): string {
   return css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, ref) => {
@@ -59,6 +88,7 @@ export async function analyzeLive(baseUrl: string, opts: { name?: string; maxPag
     const appOnly = isAppArea(path);
     routes.push({ path, component: "", wpSlug: slugFromPath(path), title: titleFrom(path, path), dynamic: false, notFound: false, appOnly });
   }
+  groupCollections(routes);
   const max = opts.maxPages ?? Infinity;
   if (routes.length > max) {
     warnings.push(`Sitemap lists ${routes.length} URLs; converted the first ${max} (use --max-pages to change).`);

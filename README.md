@@ -16,8 +16,9 @@ Converts a Lovable project (React + Vite + Tailwind + shadcn, exported to GitHub
 | Emit block theme (theme.json v3, templates, header/footer parts, CSS) and page import script | Done |
 | FAQ accordions to native details blocks; forms submit to WordPress (leads, email, webhook, UTM); Radix checkboxes | Done |
 | Images imported into the media library on install | Done |
+| Repeated pages (/guides/x, /sa/x) become custom post types | Done |
 | Custom React widgets (quizzes, calculators) as islands: needs source code | Next |
-| Dynamic routes to custom post types, visual-diff QA loop | Planned |
+| Visual-diff QA loop | Planned |
 
 ## Usage
 

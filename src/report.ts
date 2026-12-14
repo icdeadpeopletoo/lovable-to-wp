@@ -2,7 +2,9 @@ import type { SiteModel } from "./model.js";
 import type { PageResult } from "./convert.js";
 
 export function buildReport(model: SiteModel, themeDir: string, rendered: PageResult[] = [], seconds?: number): string {
-  const pages = model.routes.filter((r) => !r.dynamic && !r.notFound && !r.appOnly);
+  const pages = model.routes.filter((r) => !r.dynamic && !r.notFound && !r.appOnly && !r.collection);
+  const items = model.routes.filter((r) => r.collection);
+  const collections = [...new Set(items.map((r) => r.collection))];
   const lines = [
     `# Conversion report: ${model.name}`,
     "",
@@ -14,6 +16,7 @@ export function buildReport(model: SiteModel, themeDir: string, rendered: PageRe
     "| --- | --- |",
     `| Routes found | ${model.routes.length} |`,
     `| Pages created | ${pages.length} |`,
+    `| Post types (collections) | ${collections.length ? collections.map((c) => `${c} (${items.filter((r) => r.collection === c).length})`).join(", ") : "none"} |`,
     `| Dynamic routes (need CPT templates) | ${model.routes.filter((r) => r.dynamic && !r.appOnly).length} |`,
     `| App routes skipped (phase 2) | ${model.routes.filter((r) => r.appOnly).length} |`,
     `| Colour tokens | ${model.tokens.colors.length} (dark mode: ${model.tokens.darkColors.length}) |`,
@@ -26,7 +29,7 @@ export function buildReport(model: SiteModel, themeDir: string, rendered: PageRe
     "| --- | --- | --- | --- |",
     ...model.routes.map(
       (r) =>
-        `| \`${r.path}\` | ${r.component} | ${r.appOnly ? "skipped (app area)" : r.notFound ? "404 template" : r.dynamic ? "CPT template (todo)" : `page /${r.wpSlug}`} | ${r.file ?? "unresolved"} |`,
+        `| \`${r.path}\` | ${r.component} | ${r.collection ? `post type ${r.collection}` : r.appOnly ? "skipped (app area)" : r.notFound ? "404 template" : r.dynamic ? "CPT template (todo)" : `page /${r.wpSlug}`} | ${r.file ?? "unresolved"} |`,
     ),
     "",
     ...(rendered.length
