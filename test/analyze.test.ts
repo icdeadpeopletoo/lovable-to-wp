@@ -99,3 +99,10 @@ test("groups repeated sitemap paths into post-type collections", async () => {
   assert.equal(collectionKey("medical-aid"), "medical_aid");
   assert.equal(collectionKey("page"), "l2wp_page");
 });
+
+test("import script keeps nested page URLs with parent pages", () => {
+  const out = mkdtempSync(join(tmpdir(), "l2wp-imp-"));
+  const php = readFileSync(join(emitTheme(analyzeProject(fixture), out), "content/import.php"), "utf8");
+  assert.match(php, /'post_parent'  => \$parent,/);
+  assert.match(php, /get_page_by_path\( implode\( '\/', \$parts \) \)/);
+});

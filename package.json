@@ -22,12 +22,15 @@
     "@babel/traverse": "^8.1.7",
     "commander": "^15.1.0",
     "fast-glob": "^3.3.3",
+    "pixelmatch": "^8.0.0",
     "playwright-core": "^1.66.0",
+    "pngjs": "^7.0.0",
     "postcss": "^8.5.35"
   },
   "devDependencies": {
     "@types/babel__traverse": "^7.28.0",
     "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   }

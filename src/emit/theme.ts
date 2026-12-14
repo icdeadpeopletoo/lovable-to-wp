@@ -240,13 +240,26 @@ if ( ! empty( $manifest['thankYou'] ) && ! get_option( 'l2wp_thankyou_path' ) ) 
 }
 $source = isset( $manifest['sourceUrl'] ) ? $manifest['sourceUrl'] : '';
 foreach ( $manifest['pages'] as $page ) {
+\t$parts  = explode( '/', $page['slug'] );
+\t$name   = array_pop( $parts );
+\t$parent = 0;
+\tif ( $parts ) {
+\t\t$parent_page = get_page_by_path( implode( '/', $parts ) );
+\t\tif ( $parent_page ) {
+\t\t\t$parent = $parent_page->ID;
+\t\t} else {
+\t\t\t// The Lovable site had no page at this path (e.g. /featured): keep the URL with a private placeholder.
+\t\t\t$parent = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'private', 'post_title' => ucwords( str_replace( '-', ' ', end( $parts ) ) ), 'post_name' => end( $parts ) ) );
+\t\t}
+\t}
 \t$existing = $page['slug'] ? get_page_by_path( $page['slug'] ) : null;
 \t$content  = l2wp_import_images( file_get_contents( __DIR__ . '/pages/' . $page['file'] ), $source );
 \t$args     = array(
 \t\t'post_type'    => 'page',
 \t\t'post_status'  => 'publish',
 \t\t'post_title'   => $page['title'],
-\t\t'post_name'    => $page['slug'] ? $page['slug'] : 'home',
+\t\t'post_name'    => $name ? $name : 'home',
+\t\t'post_parent'  => $parent,
 \t\t'post_content' => $content,
 \t);
 \tif ( $existing ) {

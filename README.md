@@ -18,7 +18,7 @@ Converts a Lovable project (React + Vite + Tailwind + shadcn, exported to GitHub
 | Images imported into the media library on install | Done |
 | Repeated pages (/guides/x, /sa/x) become custom post types | Done |
 | Custom React widgets (quizzes, calculators) as islands: needs source code | Next |
-| Visual-diff QA loop | Planned |
+| Visual QA score (`l2wp qa`): content, layout and first-screen pixel match per page, desktop and mobile | Done |
 
 ## Usage
 
@@ -46,3 +46,11 @@ Page rendering needs Chrome or Chromium (`CHROME_PATH` to override). `NODE_USE_E
 - `src/convert.ts`: the pipeline
 - `src/emit/theme.ts`: block theme emitter
 - `test/`: node:test suite with a Lovable-style fixture
+
+## Visual QA
+
+```bash
+npx tsx src/cli.ts qa https://original.site https://wordpress.site -t out/<theme> -s 2 -o qa
+```
+
+Score = 40% content (original text found) + 40% layout (same size and position per section) + 20% first-screen pixel match. Writes `QA-REPORT.md` plus source, WordPress and diff screenshots per page. Exits with code 2 when any page scores below `--threshold` (default 0.9), so it can gate CI.

@@ -67,7 +67,10 @@ function extractInPage() {
     if (SKIP.has(tag)) return null;
     const cs = getComputedStyle(el);
     const hidden = cs.display === "none" || cs.visibility === "hidden";
-    if (hidden && !el.closest("[data-state]")) return null; // drop truly hidden nodes; keep closed radix content
+    // Drop hidden nodes, except closed Radix content and responsive variants (md:hidden menus,
+    // hidden md:flex bars) that are hidden only at the width we render at.
+    const responsive = /(^|\s)(sm|md|lg|xl|2xl|max-sm|max-md|max-lg):(hidden|block|flex|inline|inline-flex|inline-block|grid|table|contents)(\s|$)/.test(el.getAttribute("class") ?? "");
+    if (hidden && !responsive && !el.closest("[data-state]")) return null;
     const attrs: Record<string, string> = {};
     for (const a of KEEP_ATTRS) {
       const v = el.getAttribute(a);
@@ -85,7 +88,12 @@ function extractInPage() {
   const footer = Array.from(root.querySelectorAll("footer")).pop() ?? null;
   const main = root.querySelector("main");
   let mainNodes: any[];
-  if (main) mainNodes = Array.from(main.childNodes).map(ser).filter(Boolean);
+  if (main) {
+    mainNodes = Array.from(main.childNodes).map(ser).filter(Boolean);
+    // <main class="container py-12"> carries layout: keep it as a wrapper (the theme template owns <main>).
+    const mc = (main.getAttribute("class") ?? "").trim();
+    if (mc && mc !== "flex-1") mainNodes = [{ tag: "div", attrs: { class: mc }, children: mainNodes }];
+  }
   else {
     // No <main>: take the root's content minus header/footer and fixed overlays (chat widgets, cookie bars).
     const container = root.children.length === 1 ? root.children[0] : root;
@@ -131,6 +139,9 @@ async function captureAccordions() {
   const panels = new Map<Element, Node>();
   for (const b of triggers) {
     const wasOpen = b.getAttribute("aria-expanded") === "true";
+    // Some sites force-mount answers and keep them visible while "closed" (SEO): keep them open.
+    const before = document.getElementById(b.getAttribute("aria-controls") ?? "");
+    const shown = wasOpen || (!!before && before.getBoundingClientRect().height > 4);
     if (!wasOpen) {
       b.click();
       await tick();
@@ -142,6 +153,7 @@ async function captureAccordions() {
       copy.removeAttribute("style");
       copy.setAttribute("data-l2wp-panel", "1");
       panels.set(headingOf(b)!.parentElement!, copy);
+      if (shown) headingOf(b)!.parentElement!.setAttribute("data-l2wp-open", "1");
     }
     if (!wasOpen) {
       b.click();

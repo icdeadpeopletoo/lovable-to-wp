@@ -155,7 +155,8 @@ export class BlockMapper {
 
   list(n: DomNode): string {
     const items = (n.children ?? []).filter((c) => !isText(c) || c.text?.trim());
-    if (!items.every((i) => i.tag === "li" && allInline(i))) return this.group(n);
+    // core/list items hold only rich text; lists of cards or controls keep their exact markup.
+    if (!items.every((i) => i.tag === "li" && allInline(i))) return this.fallback(n, "complex list");
     const c = this.cls(n);
     const ordered = n.tag === "ol";
     const lis = items.map((li) => {
@@ -212,7 +213,8 @@ export class BlockMapper {
     const only = body.filter((c) => !isText(c) || c.text?.trim());
     if (only.length === 1 && !isText(only[0]) && only[0].tag === "div") body = only[0].children ?? [];
     const c = ["l2wp-faq", this.cls(n)].filter(Boolean).join(" ");
-    return this.block("details", { className: c }, `<details class="wp-block-details ${escAttr(c)}"><summary>${summary}</summary>${this.children(body)}</details>`);
+    const open = !!n.attrs?.["data-l2wp-open"];
+    return this.block("details", open ? { showContent: true, className: c } : { className: c }, `<details class="wp-block-details ${escAttr(c)}"${open ? " open" : ""}><summary>${summary}</summary>${this.children(body)}</details>`);
   }
 
   node(n: DomNode): string {
