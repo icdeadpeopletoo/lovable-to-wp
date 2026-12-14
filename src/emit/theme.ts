@@ -205,8 +205,9 @@ Text Domain: ${model.slug}
   write(join(t, "templates/404.html"), notFoundTemplate);
 
   const pages = model.routes
-    .filter((r) => !r.dynamic && !r.notFound)
-    .map((r) => ({ slug: r.wpSlug, title: r.title, path: r.path, component: r.component, file: `${r.wpSlug || "home"}.html` }));
+    .filter((r) => !r.dynamic && !r.notFound && !r.appOnly)
+    .sort((a, b) => a.wpSlug.split("/").length - b.wpSlug.split("/").length || a.wpSlug.localeCompare(b.wpSlug))
+    .map((r) => ({ slug: r.wpSlug, title: r.title, path: r.path, component: r.component, file: `${(r.wpSlug || "home").replace(/\//g, "--")}.html` }));
   for (const p of pages) {
     write(join(t, "content/pages", p.file), pageBodies.get(p.path) ?? placeholderPage(p.title, p.component));
   }

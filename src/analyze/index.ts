@@ -30,6 +30,8 @@ export function analyzeProject(root: string, opts: { name?: string } = {}): Site
   const warnings = [...r.warnings, ...t.warnings];
   if (supabase.auth) warnings.push("Supabase Auth detected: login flows are phase 2 and are not converted yet.");
   if (supabase.tables.length) warnings.push(`Supabase tables read or written: ${supabase.tables.join(", ")}. Forms map to WordPress in the MVP; live data is phase 2.`);
-  for (const route of r.routes.filter((x) => x.dynamic)) warnings.push(`Dynamic route ${route.path} needs a custom post type template (not generated yet).`);
+  const app = r.routes.filter((x) => x.appOnly);
+  if (app.length) warnings.push(`${app.length} logged-in app routes (e.g. ${app[0].path}) are skipped; admin and dashboard areas are phase 2.`);
+  for (const route of r.routes.filter((x) => x.dynamic && !x.appOnly)) warnings.push(`Dynamic route ${route.path} needs a custom post type template (not generated yet).`);
   return { name, slug: slugify(name), sourceDir: root, routes: r.routes, tokens: t.tokens, supabase, warnings };
 }

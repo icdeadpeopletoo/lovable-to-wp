@@ -21,7 +21,7 @@ export interface Route {
   component: string;
   /** Source file of that component, relative to the project root, when resolvable. */
   file?: string;
-  /** WordPress page slug ("" for the front page). */
+  /** WordPress page path ("" for the front page, "tools/calculator" for nested pages). */
   wpSlug: string;
   /** Human title derived from the path or component. */
   title: string;
@@ -29,6 +29,8 @@ export interface Route {
   dynamic: boolean;
   /** The catch-all ("*") route maps to the 404 template. */
   notFound: boolean;
+  /** Logged-in app areas (admin, dashboard, account) are not converted to public pages. */
+  appOnly: boolean;
 }
 
 export interface ColorToken {

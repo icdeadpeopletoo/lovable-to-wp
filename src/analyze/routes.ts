@@ -29,8 +29,11 @@ export function resolveImport(root: string, fromFile: string, spec: string): str
 }
 
 export function slugFromPath(path: string): string {
-  return path.replace(/^\/+|\/+$/g, "").replace(/\//g, "-").toLowerCase();
+  return path.replace(/^\/+|\/+$/g, "").toLowerCase();
 }
+
+const APP_AREA = /^\/(admin|dashboard|account|login|signin|sign-in|signup|sign-up|register|auth|settings|profile|portal)(\/|$)/i;
+export const isAppArea = (path: string) => APP_AREA.test(path);
 
 export function titleFrom(path: string, component: string): string {
   if (path === "/") return "Home";
@@ -103,8 +106,21 @@ export function analyzeRoutes(root: string): { routes: Route[]; warnings: string
         if (a.name.name === "index") index = true;
         if (a.name.name === "element") component = elementName(a.value);
       }
-      if (index && !path) path = "/";
-      if (path && component) found.push({ path, component });
+      // Nested routes (<Route path="/admin"><Route path="leads"/></Route>) are relative to their parents.
+      const parents: string[] = [];
+      let cur: any = p.parentPath?.parentPath;
+      while (cur) {
+        const el = cur.node;
+        if (el?.type === "JSXElement" && el.openingElement.name.type === "JSXIdentifier" && el.openingElement.name.name === "Route") {
+          const pp = el.openingElement.attributes.find((a: any) => a.type === "JSXAttribute" && a.name.name === "path");
+          if (pp?.value?.type === "StringLiteral") parents.unshift(pp.value.value);
+        }
+        cur = cur.parentPath;
+      }
+      if (index && !path) path = parents.length ? "" : "/";
+      if (path === undefined || !component) return;
+      if (parents.length && !path.startsWith("/")) path = [...parents, path].join("/").replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
+      found.push({ path, component });
     },
     ObjectExpression(p) {
       const props = p.node.properties.filter((x: any) => x.type === "ObjectProperty") as any[];
@@ -135,6 +151,7 @@ export function analyzeRoutes(root: string): { routes: Route[]; warnings: string
       title: notFound ? "Page not found" : titleFrom(path, component),
       dynamic,
       notFound,
+      appOnly: isAppArea(path),
     });
   }
   if (routes.length === 0) warnings.push(`No <Route> declarations found in ${relative(root, file)}.`);
