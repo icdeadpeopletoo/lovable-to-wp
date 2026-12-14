@@ -16,7 +16,8 @@ const preset = (slug: string) => `var(--wp--preset--color--${slug})`;
 export function buildThemeJson(model: SiteModel) {
   const { tokens } = model;
   const c = tokens.colors;
-  const styles: Record<string, unknown> = {};
+  // Tailwind classes carry all spacing; WordPress's default block gap would add space between every block.
+  const styles: Record<string, unknown> = { spacing: { blockGap: "0", padding: { top: "0", right: "0", bottom: "0", left: "0" } } };
   if (hasColor(c, "background") || hasColor(c, "foreground")) {
     styles.color = {
       ...(hasColor(c, "background") && { background: preset("background") }),
@@ -123,7 +124,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 add_action( 'wp_enqueue_scripts', function () {
 \t$dir = get_stylesheet_directory();
 \t$uri = get_stylesheet_directory_uri();
-\tforeach ( array( 'tokens', 'app' ) as $handle ) {
+\tforeach ( array( 'tokens', 'app', 'blocks' ) as $handle ) {
 \t\t$file = "/assets/{$handle}.css";
 \t\tif ( file_exists( $dir . $file ) ) {
 \t\t\twp_enqueue_style( ${phpStr(model.slug)} . "-{$handle}", $uri . $file, array(), (string) filemtime( $dir . $file ) );
@@ -132,8 +133,55 @@ add_action( 'wp_enqueue_scripts', function () {
 } );
 
 add_action( 'after_setup_theme', function () {
-\tadd_editor_style( array( 'assets/tokens.css', 'assets/app.css' ) );
+\tadd_editor_style( array( 'assets/tokens.css', 'assets/app.css', 'assets/blocks.css' ) );
 } );
+
+/**
+ * SEO carried over from the Lovable page. Yoast and Rank Math fields are filled on import;
+ * without an SEO plugin the theme prints the original title, description and JSON-LD itself.
+ */
+function l2wp_has_seo_plugin() {
+\treturn defined( 'WPSEO_VERSION' ) || defined( 'RANK_MATH_VERSION' );
+}
+
+add_filter( 'pre_get_document_title', function ( $title ) {
+\tif ( is_singular() && ! l2wp_has_seo_plugin() ) {
+\t\t$custom = get_post_meta( get_queried_object_id(), '_l2wp_title', true );
+\t\tif ( $custom ) {
+\t\t\treturn $custom;
+\t\t}
+\t}
+\treturn $title;
+} );
+
+add_action( 'wp_head', function () {
+\tif ( ! is_singular() ) {
+\t\treturn;
+\t}
+\t$id = get_queried_object_id();
+\tif ( ! l2wp_has_seo_plugin() ) {
+\t\t$desc = get_post_meta( $id, '_l2wp_description', true );
+\t\tif ( $desc ) {
+\t\t\techo '<meta name="description" content="' . esc_attr( $desc ) . '">' . "\\n";
+\t\t}
+\t\t$og = get_post_meta( $id, '_l2wp_og', true );
+\t\tif ( is_array( $og ) ) {
+\t\t\tforeach ( $og as $key => $value ) {
+\t\t\t\t$attr = 0 === strpos( $key, 'og:' ) ? 'property' : 'name';
+\t\t\t\techo '<meta ' . $attr . '="' . esc_attr( $key ) . '" content="' . esc_attr( $value ) . '">' . "\\n";
+\t\t\t}
+\t\t}
+\t}
+\t$json_ld = get_post_meta( $id, '_l2wp_jsonld', true );
+\tif ( is_array( $json_ld ) ) {
+\t\tforeach ( $json_ld as $block ) {
+\t\t\t$decoded = json_decode( $block );
+\t\t\tif ( null !== $decoded ) {
+\t\t\t\techo '<script type="application/ld+json">' . wp_json_encode( $decoded ) . '</script>' . "\\n";
+\t\t\t}
+\t\t}
+\t}
+}, 1 );
 `;
 }
 
@@ -163,6 +211,23 @@ foreach ( $manifest['pages'] as $page ) {
 \t\tWP_CLI::warning( $page['title'] . ': ' . $id->get_error_message() );
 \t\tcontinue;
 \t}
+\t$seo = isset( $page['seo'] ) ? $page['seo'] : array();
+\tif ( ! empty( $seo['title'] ) ) {
+\t\tupdate_post_meta( $id, '_l2wp_title', $seo['title'] );
+\t\tupdate_post_meta( $id, '_yoast_wpseo_title', $seo['title'] );
+\t\tupdate_post_meta( $id, 'rank_math_title', $seo['title'] );
+\t}
+\tif ( ! empty( $seo['description'] ) ) {
+\t\tupdate_post_meta( $id, '_l2wp_description', $seo['description'] );
+\t\tupdate_post_meta( $id, '_yoast_wpseo_metadesc', $seo['description'] );
+\t\tupdate_post_meta( $id, 'rank_math_description', $seo['description'] );
+\t}
+\tif ( ! empty( $seo['og'] ) ) {
+\t\tupdate_post_meta( $id, '_l2wp_og', $seo['og'] );
+\t}
+\tif ( ! empty( $seo['jsonLd'] ) ) {
+\t\tupdate_post_meta( $id, '_l2wp_jsonld', wp_slash( $seo['jsonLd'] ) );
+\t}
 \tif ( '' === $page['slug'] ) {
 \t\tupdate_option( 'show_on_front', 'page' );
 \t\tupdate_option( 'page_on_front', $id );
@@ -180,7 +245,17 @@ const placeholderPage = (title: string, component: string) => `<!-- wp:group {"a
 <!-- /wp:group -->
 `;
 
-export function emitTheme(model: SiteModel, outDir: string, pageBodies: Map<string, string> = new Map()) {
+export interface RenderedContent {
+  /** Block markup per route path. */
+  bodies: Map<string, string>;
+  seo: Map<string, { title?: string; description?: string; og?: Record<string, string>; jsonLd?: string[] }>;
+  headerPart?: string;
+  footerPart?: string;
+  appCss?: string;
+  blocksCss?: string;
+}
+
+export function emitTheme(model: SiteModel, outDir: string, content?: RenderedContent) {
   const t = join(outDir, model.slug);
   write(
     join(t, "style.css"),
@@ -197,8 +272,10 @@ Text Domain: ${model.slug}
   write(join(t, "theme.json"), JSON.stringify(buildThemeJson(model), null, "\t") + "\n");
   write(join(t, "assets/tokens.css"), buildTokensCss(model));
   write(join(t, "functions.php"), functionsPhp(model));
-  write(join(t, "parts/header.html"), header(model));
-  write(join(t, "parts/footer.html"), footer(model));
+  write(join(t, "parts/header.html"), content?.headerPart ?? header(model));
+  write(join(t, "parts/footer.html"), content?.footerPart ?? footer(model));
+  if (content?.appCss) write(join(t, "assets/app.css"), content.appCss);
+  if (content?.blocksCss) write(join(t, "assets/blocks.css"), content.blocksCss);
   write(join(t, "templates/index.html"), indexTemplate);
   write(join(t, "templates/page.html"), pageTemplate);
   write(join(t, "templates/front-page.html"), pageTemplate);
@@ -207,9 +284,16 @@ Text Domain: ${model.slug}
   const pages = model.routes
     .filter((r) => !r.dynamic && !r.notFound && !r.appOnly)
     .sort((a, b) => a.wpSlug.split("/").length - b.wpSlug.split("/").length || a.wpSlug.localeCompare(b.wpSlug))
-    .map((r) => ({ slug: r.wpSlug, title: r.title, path: r.path, component: r.component, file: `${(r.wpSlug || "home").replace(/\//g, "--")}.html` }));
+    .map((r) => ({
+      slug: r.wpSlug,
+      title: r.title,
+      path: r.path,
+      component: r.component,
+      file: `${(r.wpSlug || "home").replace(/\//g, "--")}.html`,
+      seo: content?.seo.get(r.path),
+    }));
   for (const p of pages) {
-    write(join(t, "content/pages", p.file), pageBodies.get(p.path) ?? placeholderPage(p.title, p.component));
+    write(join(t, "content/pages", p.file), content?.bodies.get(p.path) ?? placeholderPage(p.title, p.component));
   }
   write(join(t, "content/pages.json"), JSON.stringify({ pages }, null, 2) + "\n");
   write(join(t, "content/import.php"), importPhp());

@@ -67,6 +67,28 @@ export function parseTailwindConfig(src: string): Pick<DesignTokens, "fontFamili
   return { fontFamilies, containerWidth: container?.[1] };
 }
 
+/** Colour tokens from compiled CSS text (live-site mode, no source code). */
+export function tokensFromCss(css: string): Pick<DesignTokens, "colors" | "darkColors" | "radius"> {
+  const light = collectVars(css, ":root");
+  return { colors: colorsFrom(light), darkColors: colorsFrom(collectVars(css, ".dark")), radius: light.get("radius") };
+}
+
+/** Font stacks used by the body and the max container width, read from compiled CSS. */
+export function fontsFromCss(css: string): DesignTokens["fontFamilies"] {
+  const out: DesignTokens["fontFamilies"] = [];
+  const root = postcss.parse(css);
+  root.walkRules((rule) => {
+    if (!/\.font-(sans|display|serif|mono|heading|body)\b/.test(rule.selector)) return;
+    const slug = rule.selector.match(/\.font-([\w-]+)/)![1];
+    rule.walkDecls("font-family", (d) => {
+      if (out.some((f) => f.slug === slug)) return;
+      const first = d.value.split(",")[0].trim().replace(/^["']|["']$/g, "");
+      out.push({ slug, name: first, fontFamily: d.value });
+    });
+  });
+  return out;
+}
+
 export function analyzeTokens(root: string): { tokens: DesignTokens; warnings: string[] } {
   const warnings: string[] = [];
   const cssFile = CSS_CANDIDATES.map((f) => join(root, f)).find(existsSync);

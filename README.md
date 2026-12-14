@@ -2,24 +2,29 @@
 
 Converts a Lovable project (React + Vite + Tailwind + shadcn, exported to GitHub) into a native WordPress block theme.
 
-## Status: MVP step 1
+## Status
 
 | Stage | State |
 | --- | --- |
 | Ingest (local folder or git URL) | Done |
-| Analyze routes (React Router, lazy and `@/` imports) | Done |
+| Analyze routes (React Router, lazy, `@/` and nested routes; app areas skipped) | Done |
 | Analyze design tokens (shadcn CSS variables, Tailwind fonts and container) | Done |
 | Detect Supabase usage (tables, auth, functions, storage) | Done |
-| Emit block theme (theme.json v3, templates, parts, tokens.css) and page import script | Done (pages are placeholders) |
-| Render routes and map sections to blocks | Next |
-| Interactive islands, forms, SEO, assets | Planned |
-| Visual-diff QA loop | Planned |
+| Live-site mode: routes from sitemap.xml, tokens from compiled CSS | Done |
+| Render pages (headless Chrome) and map them to core blocks, keeping Tailwind classes | Done |
+| SEO: titles, descriptions, OG tags, JSON-LD (own output, or Yoast / Rank Math fields) | Done |
+| Emit block theme (theme.json v3, templates, header/footer parts, CSS) and page import script | Done |
+| Interactive islands (quizzes, calculators), forms to WordPress, media import | Next |
+| Dynamic routes to custom post types, visual-diff QA loop | Planned |
 
 ## Usage
 
 ```bash
 npm install
-npm run dev -- convert <path-or-git-url> -o out
+# From a published site (no source needed):
+NODE_USE_ENV_PROXY=1 npm run dev -- convert --url https://example.co.za --max-pages 20 -o out
+# From source (routes, tokens, Supabase analysis) plus the live site for page content:
+npm run dev -- convert <path-or-git-url> --url https://example.co.za -o out
 # then on a WordPress site:
 #   copy out/<theme> to wp-content/themes/, activate it
 #   wp eval-file wp-content/themes/<theme>/content/import.php
@@ -27,9 +32,14 @@ npm run dev -- convert <path-or-git-url> -o out
 
 `npm run dev -- analyze <source>` prints the site model as JSON.
 
+Page rendering needs Chrome or Chromium (`CHROME_PATH` to override). `NODE_USE_ENV_PROXY=1` is only needed behind an HTTP proxy.
+
 ## Layout
 
 - `src/model.ts`: the neutral site model every analyzer fills and every emitter reads
 - `src/analyze/`: routes, tokens, Supabase detection
+- `src/render.ts`: renders each route in headless Chrome and serialises the DOM
+- `src/map/blocks.ts`: DOM to Gutenberg block markup
+- `src/convert.ts`: the pipeline
 - `src/emit/theme.ts`: block theme emitter
 - `test/`: node:test suite with a Lovable-style fixture
