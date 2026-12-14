@@ -14,7 +14,9 @@ Converts a Lovable project (React + Vite + Tailwind + shadcn, exported to GitHub
 | Render pages (headless Chrome) and map them to core blocks, keeping Tailwind classes | Done |
 | SEO: titles, descriptions, OG tags, JSON-LD (own output, or Yoast / Rank Math fields) | Done |
 | Emit block theme (theme.json v3, templates, header/footer parts, CSS) and page import script | Done |
-| Interactive islands (quizzes, calculators), forms to WordPress, media import | Next |
+| FAQ accordions to native details blocks; forms submit to WordPress (leads, email, webhook, UTM); Radix checkboxes | Done |
+| Images imported into the media library on install | Done |
+| Custom React widgets (quizzes, calculators) as islands: needs source code | Next |
 | Dynamic routes to custom post types, visual-diff QA loop | Planned |
 
 ## Usage

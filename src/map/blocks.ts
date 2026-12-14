@@ -200,7 +200,23 @@ export class BlockMapper {
     return out.join("\n\n");
   }
 
+  /** shadcn accordion item (captured with its panel) becomes a native core/details block. */
+  details(n: DomNode): string {
+    const kids = (n.children ?? []).filter((c) => !isText(c));
+    const heading = kids.find((c) => /^h[1-6]$/.test(c.tag));
+    const panel = kids.find((c) => c.attrs?.["data-l2wp-panel"]);
+    const textOf = (x: DomNode): string => (isText(x) ? x.text ?? "" : x.tag === "svg" || x.html ? "" : (x.children ?? []).map(textOf).join(""));
+    const summary = escHtml((heading ? textOf(heading) : "").replace(/\s+/g, " ").trim());
+    // The panel usually wraps its content in one padding div; map that div's children.
+    let body = panel?.children ?? [];
+    const only = body.filter((c) => !isText(c) || c.text?.trim());
+    if (only.length === 1 && !isText(only[0]) && only[0].tag === "div") body = only[0].children ?? [];
+    const c = ["l2wp-faq", this.cls(n)].filter(Boolean).join(" ");
+    return this.block("details", { className: c }, `<details class="wp-block-details ${escAttr(c)}"><summary>${summary}</summary>${this.children(body)}</details>`);
+  }
+
   node(n: DomNode): string {
+    if (n.attrs?.["data-l2wp-accordion"]) return this.details(n);
     if (isText(n)) return n.text?.trim() ? this.paragraph({ tag: "p" }, escHtml(n.text.trim())) : "";
     if (/^h[1-6]$/.test(n.tag)) return this.heading(n);
     if (n.tag === "p") return this.paragraph(n);
@@ -240,4 +256,11 @@ export const BLOCK_RESET_CSS = `/* lovable-to-wp: let the original Tailwind clas
 .wp-block-buttons.l2wp-buttons { display: contents; }
 .wp-block-button.l2wp-btn { cursor: pointer; }
 .wp-block-button.l2wp-btn > .wp-block-button__link { all: unset; display: contents; }
+/* Converted shadcn accordions (core/details). */
+.wp-block-details.l2wp-faq > summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; font-weight: 500; cursor: pointer; list-style: none; }
+.wp-block-details.l2wp-faq > summary::-webkit-details-marker { display: none; }
+.wp-block-details.l2wp-faq > summary::after { content: ""; flex: none; width: 0.5rem; height: 0.5rem; margin-right: 0.25rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); opacity: 0.6; transition: transform 0.2s; }
+.wp-block-details.l2wp-faq[open] > summary::after { transform: rotate(-135deg); }
+.wp-block-details.l2wp-faq > summary:hover { text-decoration: underline; }
+.wp-block-details.l2wp-faq > :not(summary) { padding-bottom: 1rem; }
 `;

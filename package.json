@@ -7,7 +7,7 @@
     "l2wp": "dist/cli.js"
   },
   "scripts": {
-    "build": "tsc -p .",
+    "build": "tsc -p . && cp -r src/emit/runtime dist/emit/",
     "dev": "tsx src/cli.ts",
     "test": "node --import tsx --test test/*.test.ts",
     "typecheck": "tsc -p . --noEmit"

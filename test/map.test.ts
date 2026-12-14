@@ -61,3 +61,27 @@ test("rewrites internal links to relative paths", () => {
   const html = '<a href="https://www.example.co.za/guides/x">a</a> <a href="https://example.co.za">b</a> <a href="https://other.com/y">c</a>';
   assert.equal(localiseLinks(html, "https://example.co.za"), '<a href="/guides/x">a</a> <a href="/">b</a> <a href="https://other.com/y">c</a>');
 });
+
+test("captured shadcn accordion items become core/details with the answer as blocks", () => {
+  const item = el("div", "border-b", [
+    el("h3", "flex", [el("button", "flex flex-1", [t("Is it free?"), { tag: "svg", html: "<svg></svg>" }], { "aria-expanded": "false" })]),
+    el("div", "overflow-hidden", [el("div", "pb-4 pt-0", [el("p", "", [t("Yes, always.")])])], { "data-l2wp-panel": "1" }),
+  ], { "data-l2wp-accordion": "1" });
+  const m = new BlockMapper();
+  const out = m.map([item]);
+  assert.match(out, /<!-- wp:details \{"className":"l2wp-faq border-b"\} -->/);
+  assert.match(out, /<details class="wp-block-details l2wp-faq border-b"><summary>Is it free\?<\/summary><!-- wp:paragraph -->\n<p>Yes, always.<\/p>/);
+  assert.equal(m.stats.htmlFallbacks, 0);
+});
+
+test("theme ships the forms runtime", async () => {
+  const { mkdtempSync, existsSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { emitTheme } = await import("../src/emit/theme.ts");
+  const { analyzeProject } = await import("../src/analyze/index.ts");
+  const dir = emitTheme(analyzeProject(join(import.meta.dirname, "fixtures/lovable-basic")), mkdtempSync(join(tmpdir(), "l2wp-rt-")));
+  assert.ok(existsSync(join(dir, "assets/runtime.js")));
+  assert.match(readFileSync(join(dir, "inc/runtime.php"), "utf8"), /register_rest_route/);
+  assert.match(readFileSync(join(dir, "functions.php"), "utf8"), /require_once __DIR__ \. '\/inc\/runtime\.php';/);
+});

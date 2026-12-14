@@ -58,7 +58,7 @@ export async function convert(opts: ConvertOptions): Promise<ConvertResult> {
   if (opts.url) {
     const paths = model.routes.filter((r) => !r.dynamic && !r.notFound && !r.appOnly).map((r) => r.path);
     const rendered = await renderRoutes(opts.url, paths, { concurrency: opts.concurrency });
-    content = { bodies: new Map(), seo: new Map(), appCss: css || undefined };
+    content = { bodies: new Map(), seo: new Map(), appCss: css || undefined, sourceUrl: opts.url };
     const generatedCss = new Map<string, string>();
     for (const r of rendered) {
       const mapper = new BlockMapper(generatedCss);

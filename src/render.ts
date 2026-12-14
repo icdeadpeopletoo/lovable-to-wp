@@ -73,7 +73,8 @@ function extractInPage() {
       const v = el.getAttribute(a);
       if (v !== null && v !== "") attrs[a] = a === "href" || a === "src" ? (el as any)[a] || v : v;
     }
-    for (const a of Array.from(el.attributes)) if (a.name.startsWith("data-state") || a.name.startsWith("aria-expanded")) attrs[a.name] = a.value;
+    for (const a of Array.from(el.attributes))
+      if (a.name.startsWith("data-state") || a.name.startsWith("aria-expanded") || a.name.startsWith("data-l2wp")) attrs[a.name] = a.value;
     if (RAW.has(tag)) return { tag, attrs, html: el.outerHTML, hidden };
     const children = Array.from(el.childNodes).map(ser).filter(Boolean);
     return { tag, attrs, children, hidden };
@@ -116,6 +117,45 @@ function extractInPage() {
   };
 }
 
+/**
+ * Accordions (Radix/shadcn) unmount closed panels, so their answers are missing from the DOM.
+ * Open each item in turn, keep a copy of its panel, close it again, then attach the copies
+ * so the serialiser sees every question with its answer. Runs inside the page.
+ */
+async function captureAccordions() {
+  const tick = () => new Promise((r) => setTimeout(r, 40));
+  const headingOf = (b: Element) => b.closest("h1,h2,h3,h4,h5,h6");
+  const triggers = Array.from(document.querySelectorAll("button[aria-expanded][aria-controls]")).filter(
+    (b) => headingOf(b) && !b.getAttribute("aria-haspopup"),
+  ) as HTMLButtonElement[];
+  const panels = new Map<Element, Node>();
+  for (const b of triggers) {
+    const wasOpen = b.getAttribute("aria-expanded") === "true";
+    if (!wasOpen) {
+      b.click();
+      await tick();
+    }
+    const region = document.getElementById(b.getAttribute("aria-controls") ?? "");
+    if (region) {
+      const copy = region.cloneNode(true) as HTMLElement;
+      copy.removeAttribute("hidden");
+      copy.removeAttribute("style");
+      copy.setAttribute("data-l2wp-panel", "1");
+      panels.set(headingOf(b)!.parentElement!, copy);
+    }
+    if (!wasOpen) {
+      b.click();
+      await tick();
+    }
+  }
+  for (const [item, copy] of panels) {
+    item.setAttribute("data-l2wp-accordion", "1");
+    item.querySelectorAll(":scope > [role=region]").forEach((r) => r.remove());
+    item.appendChild(copy);
+  }
+  return panels.size;
+}
+
 async function settle(page: Page) {
   // Scroll through the page so lazy and in-view animations render, then return to the top.
   await page.evaluate(async () => {
@@ -126,6 +166,7 @@ async function settle(page: Page) {
     window.scrollTo(0, 0);
   });
   await page.waitForTimeout(300);
+  await page.evaluate(captureAccordions);
 }
 
 export async function renderRoutes(

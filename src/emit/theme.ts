@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SiteModel, ColorToken } from "../model.js";
 
@@ -132,6 +132,8 @@ add_action( 'wp_enqueue_scripts', function () {
 \t}
 } );
 
+require_once __DIR__ . '/inc/runtime.php';
+
 add_action( 'after_setup_theme', function () {
 \tadd_editor_style( array( 'assets/tokens.css', 'assets/app.css', 'assets/blocks.css' ) );
 } );
@@ -193,9 +195,50 @@ function importPhp() {
  * Creates or updates one page per Lovable route and sets the front page.
  */
 $manifest = json_decode( file_get_contents( __DIR__ . '/pages.json' ), true );
+
+require_once ABSPATH . 'wp-admin/includes/media.php';
+require_once ABSPATH . 'wp-admin/includes/file.php';
+require_once ABSPATH . 'wp-admin/includes/image.php';
+
+/**
+ * Import images hosted on the old Lovable site into the media library and point the content at them.
+ * Results are cached in an option so re-running the import does not duplicate media.
+ */
+function l2wp_import_images( $content, $source_url ) {
+\tif ( ! $source_url ) {
+\t\treturn $content;
+\t}
+\t$host  = preg_replace( '/^www\\./', '', wp_parse_url( $source_url, PHP_URL_HOST ) );
+\t$cache = get_option( 'l2wp_media_map', array() );
+\tpreg_match_all( '/(?:src|href)="(https?:\\/\\/(?:www\\.)?' . preg_quote( $host, '/' ) . '\\/[^"]+\\.(?:jpe?g|png|gif|webp|avif))"/i', $content, $m );
+\tforeach ( array_unique( $m[1] ) as $url ) {
+\t\tif ( empty( $cache[ $url ] ) ) {
+\t\t\t$tmp = download_url( $url, 30 );
+\t\t\tif ( is_wp_error( $tmp ) ) {
+\t\t\t\tWP_CLI::warning( "Image not imported: $url (" . $tmp->get_error_message() . ')' );
+\t\t\t\tcontinue;
+\t\t\t}
+\t\t\t$id = media_handle_sideload( array( 'name' => basename( wp_parse_url( $url, PHP_URL_PATH ) ), 'tmp_name' => $tmp ), 0 );
+\t\t\tif ( is_wp_error( $id ) ) {
+\t\t\t\twp_delete_file( $tmp );
+\t\t\t\tWP_CLI::warning( "Image not imported: $url (" . $id->get_error_message() . ')' );
+\t\t\t\tcontinue;
+\t\t\t}
+\t\t\t$cache[ $url ] = wp_get_attachment_url( $id );
+\t\t\tupdate_option( 'l2wp_media_map', $cache, false );
+\t\t}
+\t\t$content = str_replace( $url, $cache[ $url ], $content );
+\t}
+\treturn $content;
+}
+
+if ( ! empty( $manifest['thankYou'] ) && ! get_option( 'l2wp_thankyou_path' ) ) {
+\tupdate_option( 'l2wp_thankyou_path', $manifest['thankYou'] );
+}
+$source = isset( $manifest['sourceUrl'] ) ? $manifest['sourceUrl'] : '';
 foreach ( $manifest['pages'] as $page ) {
 \t$existing = $page['slug'] ? get_page_by_path( $page['slug'] ) : null;
-\t$content  = file_get_contents( __DIR__ . '/pages/' . $page['file'] );
+\t$content  = l2wp_import_images( file_get_contents( __DIR__ . '/pages/' . $page['file'] ), $source );
 \t$args     = array(
 \t\t'post_type'    => 'page',
 \t\t'post_status'  => 'publish',
@@ -253,6 +296,8 @@ export interface RenderedContent {
   footerPart?: string;
   appCss?: string;
   blocksCss?: string;
+  /** Live site the pages were rendered from; images on it are imported into the media library. */
+  sourceUrl?: string;
 }
 
 export function emitTheme(model: SiteModel, outDir: string, content?: RenderedContent) {
@@ -276,6 +321,9 @@ Text Domain: ${model.slug}
   write(join(t, "parts/footer.html"), content?.footerPart ?? footer(model));
   if (content?.appCss) write(join(t, "assets/app.css"), content.appCss);
   if (content?.blocksCss) write(join(t, "assets/blocks.css"), content.blocksCss);
+  const runtimeDir = new URL("./runtime/", import.meta.url);
+  write(join(t, "assets/runtime.js"), readFileSync(new URL("runtime.js", runtimeDir), "utf8"));
+  write(join(t, "inc/runtime.php"), readFileSync(new URL("runtime.php", runtimeDir), "utf8"));
   write(join(t, "templates/index.html"), indexTemplate);
   write(join(t, "templates/page.html"), pageTemplate);
   write(join(t, "templates/front-page.html"), pageTemplate);
@@ -295,7 +343,8 @@ Text Domain: ${model.slug}
   for (const p of pages) {
     write(join(t, "content/pages", p.file), content?.bodies.get(p.path) ?? placeholderPage(p.title, p.component));
   }
-  write(join(t, "content/pages.json"), JSON.stringify({ pages }, null, 2) + "\n");
+  const thankYou = model.routes.find((r) => /^\/(thank-you|thankyou|thanks)$/.test(r.path));
+  write(join(t, "content/pages.json"), JSON.stringify({ sourceUrl: content?.sourceUrl, thankYou: thankYou?.path, pages }, null, 2) + "\n");
   write(join(t, "content/import.php"), importPhp());
   return t;
 }
